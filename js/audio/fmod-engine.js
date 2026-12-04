@@ -64,8 +64,10 @@ export class FmodAudioEngine {
     this.studio = out.val;
     this._check(this.studio.getCoreSystem(out), "getCoreSystem");
     this.core = out.val;
-    this._check(this.core.setSoftwareFormat(0, F.SPEAKERMODE_DEFAULT, 0), "setSoftwareFormat");
-    this._check(this.studio.initialize(1024, F.STUDIO_INIT_NORMAL, F.INIT_NORMAL, null), "initialize");
+    // Sample rate fijo: evita resampling constante y micro-cortes en móvil.
+    this._check(this.core.setSoftwareFormat(48000, F.SPEAKERMODE_DEFAULT, 0), "setSoftwareFormat");
+    // Voces suficientes para 5 bosses + ambiente + preview + UI. 1024 es excesivo para móvil.
+    this._check(this.studio.initialize(64, F.STUDIO_INIT_NORMAL, F.INIT_NORMAL, null), "initialize");
     for (const b of present) {
       this._check(this.studio.loadBankFile("/" + b, F.STUDIO_LOAD_BANK_NORMAL, out), `loadBankFile ${b}`);
       this.loadedBanks.push(b);

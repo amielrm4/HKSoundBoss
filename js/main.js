@@ -392,8 +392,17 @@ byId("back-menu-button").addEventListener("click", backToMenu);
 
 document.addEventListener("visibilitychange", () => {
   if (!engine.core) return;
-  if (document.hidden) engine.suspend();
-  else engine.restore();
+  // En móvil, suspender/reanudar el mixer causa audio entrecortado al volver.
+  // El navegador ya gestiona la suspensión del contexto de audio. Solo pausamos
+  // la animación y la lógica; el audio sigue sonando sin interrupciones.
+  if (document.hidden) {
+    ticking = false;
+  } else {
+    if (!ticking && round) {
+      ticking = true;
+      requestAnimationFrame(tick);
+    }
+  }
 });
 
 document.addEventListener("keydown", (event) => {
