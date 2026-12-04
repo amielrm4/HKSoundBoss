@@ -1,0 +1,20 @@
+[
+  { "id": "dung_defender", "name": "Dung Defender", "game": "hk", "aliases": ["dung defender"] },
+  { "id": "elder_hu", "name": "Elder Hu", "game": "hk", "aliases": ["elder hu", "hu"] },
+  { "id": "false_knight", "name": "False Knight", "game": "hk", "aliases": ["false knight", "failed champion"] },
+  { "id": "flukemarm", "name": "Flukemarm", "game": "hk", "aliases": ["flukemarm", "fluke marm", "fluke mother"] },
+  { "id": "galien", "name": "Galien", "game": "hk", "aliases": ["galien"] },
+  { "id": "god_tamer", "name": "God Tamer", "game": "hk", "aliases": ["god tamer"] },
+  { "id": "gorb", "name": "Gorb", "game": "hk", "aliases": ["gorb"] },
+  { "id": "grey_prince_zote", "name": "Grey Prince Zote", "game": "hk", "aliases": ["grey prince zote", "zote"] },
+  { "id": "hornet", "name": "Hornet", "game": "hk", "aliases": ["hornet", "protector", "hornet protector", "sentinel", "hornet sentinel"] },
+  { "id": "markoth", "name": "Markoth", "game": "hk", "aliases": ["markoth"] },
+  { "id": "marmu", "name": "Marmu", "game": "hk", "aliases": ["marmu"] },
+  { "id": "no_eyes", "name": "No Eyes", "game": "hk", "aliases": ["no eyes", "noeyes"] },
+  { "id": "sly", "name": "Great Nailsage Sly", "game": "hk", "aliases": ["sly", "great nailsage sly", "nailsage"] },
+  { "id": "soul_master", "name": "Soul Master", "game": "hk", "aliases": ["soul master", "soul tyrant"] },
+  { "id": "the_collector", "name": "The Collector", "game": "hk", "aliases": ["the collector", "collector"] },
+  { "id": "troupe_master_grimm", "name": "Troupe Master Grimm", "game": "hk", "aliases": ["troupe master grimm", "grimm"] },
+  { "id": "white_defender", "name": "White Defender", "game": "hk", "aliases": ["white defender"] },
+  { "id": "xero", "name": "Xero", "game": "hk", "aliases": ["xero"] }
+]

@@ -1,0 +1,35 @@
+{
+  "basico": {
+    "label": "Básico",
+    "enemies": 5,
+    "moves": 3,
+    "muteOnResolve": true,
+    "pitchOffsetRange": [0, 0],
+    "gainOffsetRange": [0, 0],
+    "ambientSnapshot": "ZonaAbierta",
+    "ruido": 0.0,
+    "sidechain": 0.0
+  },
+  "medio": {
+    "label": "Medio",
+    "enemies": 6,
+    "moves": 3,
+    "muteOnResolve": true,
+    "pitchOffsetRange": [-1, 1],
+    "gainOffsetRange": [-3, 1.5],
+    "ambientSnapshot": "Cueva",
+    "ruido": 0.3,
+    "sidechain": 0.0
+  },
+  "avanzado": {
+    "label": "Avanzado",
+    "enemies": 7,
+    "moves": 2,
+    "muteOnResolve": false,
+    "pitchOffsetRange": [-3, 3],
+    "gainOffsetRange": [-6, 3],
+    "ambientSnapshot": "Niebla",
+    "ruido": 0.7,
+    "sidechain": 0.0
+  }
+}

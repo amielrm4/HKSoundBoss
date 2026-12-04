@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="es" data-game="hk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0c11">
+  <meta name="description" content="Hollow Knight: Sound Boss — identifica bosses de Hollow Knight por su sonido.">
+  <title>Hollow Knight: Sound Boss</title>
+  <link rel="icon" type="image/png" href="assets/ui/favicon.png">
+  <link rel="apple-touch-icon" href="assets/ui/favicon.png">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <!-- Atmósfera: mapa desenfocado, viñeta y polvo. No intercepta clics. -->
+  <div class="atmosphere" aria-hidden="true">
+    <div class="atmosphere__map"></div>
+    <div class="atmosphere__vignette"></div>
+    <div class="atmosphere__motes"></div>
+  </div>
+
+  <main id="app">
+    <section id="boot-screen" class="screen screen--center">
+      <div class="sigil sigil--loading" aria-hidden="true"><span></span><span></span><span></span></div>
+      <p class="eyebrow">Hallownest · expedición sonora</p>
+      <h1>Hollow Knight: Sound Boss</h1>
+      <div class="loader"><div id="boot-progress" class="loader__bar" role="progressbar" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0"><span></span></div></div>
+      <p id="boot-status" class="loader__text" aria-live="polite">Preparando el audio…</p>
+    </section>
+
+    <section id="error-screen" class="screen screen--center panel panel--error" hidden role="alert">
+      <div class="crest crest--small" aria-hidden="true">✦</div>
+      <p class="eyebrow">El reino guarda silencio</p>
+      <h1>No se pudo iniciar el audio</h1>
+      <p id="error-detail" class="error-detail"></p>
+      <p id="error-help" class="hint"></p>
+      <button id="retry-button" type="button" class="btn btn--primary">Reintentar</button>
+    </section>
+
+    <section id="menu-screen" class="screen screen--menu" hidden>
+      <div class="menu-hero">
+        <div class="crest" aria-hidden="true">
+          <svg viewBox="0 0 120 140" role="presentation">
+            <path d="M60 6 96 20 106 58 92 112 60 134 28 112 14 58 24 20Z" fill="none" stroke="currentColor" stroke-width="2"/>
+            <path d="M60 22 83 32 90 60 80 100 60 116 40 100 30 60 37 32Z" fill="none" stroke="currentColor" stroke-width="1" opacity=".55"/>
+            <path d="M44 62c0-12 7-20 16-20s16 8 16 20c0 9-4 14-8 18l-8 8-8-8c-4-4-8-9-8-18Z" fill="none" stroke="currentColor" stroke-width="2"/>
+            <circle cx="53" cy="61" r="3.2" fill="currentColor"/><circle cx="67" cy="61" r="3.2" fill="currentColor"/>
+            <path d="M44 88c5 5 27 5 32 0" fill="none" stroke="currentColor" stroke-width="1.6"/>
+            <path d="M60 116v12M46 122l14 8 14-8" fill="none" stroke="currentColor" stroke-width="1.4" opacity=".7"/>
+          </svg>
+        </div>
+        <p class="eyebrow">Un misterio de sonido en el reino olvidado</p>
+        <h1 class="title">Hollow Knight<span>Sound Boss</span></h1>
+        <p class="lead">Presencias del reino de Hallownest se esconden en las sombras.<br>Acércate, escucha y descubre quién ruge en la oscuridad.</p>
+
+        <div class="menu-actions">
+          <button id="start-button" type="button" class="btn btn--primary btn--large" disabled>Empezar expedición</button>
+        </div>
+      </div>
+
+      <div class="menu-catalog panel">
+        <div class="panel__head">
+          <h2>Presencias del reino</h2>
+        </div>
+        <p class="hint">Las presencias que puedes encontrar en esta expedición:</p>
+        <div id="menu-gallery" class="gallery" aria-label="Bosses del reino"></div>
+        <div class="steps">
+          <div class="step"><span class="step__num">I</span><span><strong>Escucha</strong> moviéndote por el <br> mundo de Hallownest.</span></div>
+          <div class="step"><span class="step__num">II</span><span><strong>Ayúdate</strong> de las pistas.</span></div>
+          <div class="step"><span class="step__num">III</span><span><strong>Identifica</strong> enemigos y acaba <br> con ellos.</span></div>
+          <!-- <div class="step"><span class="step__num">III</span><span><strong>Domina</strong> el mapa: pocos pasos y ninguna equivocación valen la puntuación perfecta.</span></div> -->
+        </div>
+      </div>
+    </section>
+
+    <section id="game-screen" class="screen screen--game" hidden>
+      <div id="guess-backdrop" class="guess-backdrop" hidden aria-hidden="true"></div>
+      <header class="hud panel">
+        <div class="hud__identity">
+          <span class="hud__crest" aria-hidden="true">✦</span>
+          <div><span id="hud-game" class="hud__game">Hollow Knight</span><span id="hud-status" class="hud__status">Básico</span></div>
+        </div>
+        <div class="hud__stats">
+          <div class="stat"><span class="stat__label">Movimientos</span><strong id="hud-moves" class="stat__value">—</strong></div>
+          <div class="stat stat--fail"><span class="stat__label">Fallos</span><strong id="hud-failures" class="stat__value">—</strong><div id="hud-pips" class="pips" aria-hidden="true"></div></div>
+          <div class="stat"><span class="stat__label">Aciertos</span><strong id="hud-hits" class="stat__value">—</strong></div>
+          <div class="stat stat--score"><span class="stat__label">Puntos</span><strong id="hud-score" class="stat__value">0</strong></div>
+        </div>
+      </header>
+
+      <div class="game-layout">
+        <div class="map-wrap panel panel--map">
+          <div class="map-frame" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+          <canvas id="map-canvas" width="800" height="600" aria-label="Mapa del reino"></canvas>
+          <div class="map-legend" aria-hidden="true">
+            <span><i class="dot dot--unknown"></i>Sin identificar</span>
+            <span><i class="dot dot--ok"></i>Acertado</span>
+            <span><i class="dot dot--fail"></i>Fallido</span>
+          </div>
+        </div>
+
+        <aside id="guess-panel" class="guess-panel panel" hidden aria-label="Panel de identificación">
+          <div class="guess-head">
+            <div><p class="eyebrow">Archivo de identidades</p><h2 id="guess-title">Presencia</h2></div>
+            <button id="guess-close" type="button" class="icon-btn" aria-label="Cerrar panel">✕</button>
+          </div>
+          <div class="guess-pips"><span>Fallos de la ronda</span><div id="guess-pips" class="pips pips--large" aria-hidden="true"></div></div>
+          <label class="search-wrap">
+            <span class="search-wrap__icon" aria-hidden="true">⌕</span>
+            <input id="guess-search" type="search" placeholder="Buscar un nombre…" aria-label="Buscar boss" autocomplete="off">
+          </label>
+          <p id="guess-message" class="hint" aria-live="polite"></p>
+          <p id="guess-empty" class="hint hint--empty" hidden>Ningún nombre coincide con la búsqueda.</p>
+          <ul id="guess-list" class="mob-list" role="listbox" aria-label="Bosses posibles"></ul>
+          <button id="guess-confirm" type="button" class="btn btn--primary btn--confirm" disabled>Confirmar identidad</button>
+        </aside>
+      </div>
+
+      <footer class="game-footer panel">
+        <p id="game-message" class="game-message" aria-live="polite">Selecciona una presencia para identificarla o el mapa para moverte.</p>
+        <button id="finish-button" type="button" class="btn">Terminar ronda</button>
+      </footer>
+      <p id="round-seed" class="round-seed" aria-hidden="true"></p>
+    </section>
+
+    <section id="results-screen" class="screen screen--center" hidden>
+      <div class="results-card panel">
+        <div id="results-medal" class="medal" aria-hidden="true"><span>✦</span></div>
+        <p class="eyebrow">Expedición concluida</p>
+        <h1 id="results-title" class="title title--result">Victoria</h1>
+        <div class="final-score"><span id="results-score">0</span><small>/ 100</small></div>
+        <p id="results-record" class="record"></p>
+        <p id="results-detail" class="results-detail"></p>
+        <div class="table-wrap">
+          <table class="results-table">
+            <thead><tr><th>#</th><th>Boss real</th><th>Resultado</th><th>Puntos</th></tr></thead>
+            <tbody id="results-body"></tbody>
+          </table>
+        </div>
+        <div class="menu-actions menu-actions--center">
+          <button id="replay-button" type="button" class="btn btn--primary btn--large">Jugar otra vez</button>
+          <button id="back-menu-button" type="button" class="btn">Volver al menú</button>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
