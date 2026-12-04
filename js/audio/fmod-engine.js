@@ -66,8 +66,9 @@ export class FmodAudioEngine {
     this.core = out.val;
     // Sample rate fijo: evita resampling constante y micro-cortes en móvil.
     this._check(this.core.setSoftwareFormat(48000, F.SPEAKERMODE_DEFAULT, 0), "setSoftwareFormat");
-    // Voces suficientes para 5 bosses + ambiente + preview + UI. 1024 es excesivo para móvil.
-    this._check(this.studio.initialize(64, F.STUDIO_INIT_NORMAL, F.INIT_NORMAL, null), "initialize");
+    // 20 voces: suficiente para 5 bosses + ambiente + preview + UI en móvil.
+    // Más voces saturan el mezclador y provocan audio entrecortado.
+    this._check(this.studio.initialize(20, F.STUDIO_INIT_NORMAL, F.INIT_NORMAL, null), "initialize");
     for (const b of present) {
       this._check(this.studio.loadBankFile("/" + b, F.STUDIO_LOAD_BANK_NORMAL, out), `loadBankFile ${b}`);
       this.loadedBanks.push(b);
@@ -112,7 +113,7 @@ export class FmodAudioEngine {
     return new Promise((resolve, reject) => {
       const F = {};
       F.window = window;
-      F.INITIAL_MEMORY = 80 * 1024 * 1024;
+      F.INITIAL_MEMORY = 32 * 1024 * 1024;
       F.preRun = () => {
         for (const b of banks) F.FS_createPreloadedFile("/", b, `${BANKS_DIR}/${b}`, true, false);
       };
