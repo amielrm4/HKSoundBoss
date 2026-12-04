@@ -33,6 +33,11 @@ export class FmodAudioEngine {
     this.loadedBanks = [];
     this.listener = { x: 0, y: 0 };
     this.globals = { [PARAMS.ruido]: 0, [PARAMS.sidechain]: 0, [PARAMS.racha]: 0 };
+    // Throttling para móvil: evitar saturar el hilo principal con llamadas FMOD.
+    this._lastUpdate = 0;
+    this._lastListenerUpdate = 0;
+    this._updateInterval = 16; // ~60 Hz máximo para studio.update()
+    this._listenerInterval = 50; // 20 Hz es suficiente para posición 3D del oyente
   }
 
   _check(result, what) {
@@ -113,7 +118,7 @@ export class FmodAudioEngine {
     return new Promise((resolve, reject) => {
       const F = {};
       F.window = window;
-      F.INITIAL_MEMORY = 32 * 1024 * 1024;
+      F.INITIAL_MEMORY = 64 * 1024 * 1024;
       F.preRun = () => {
         for (const b of banks) F.FS_createPreloadedFile("/", b, `${BANKS_DIR}/${b}`, true, false);
       };
@@ -213,6 +218,9 @@ export class FmodAudioEngine {
 
   setListenerPosition(x, y) {
     this.listener = { x, y };
+    const now = performance.now();
+    if (now - this._lastListenerUpdate < this._listenerInterval) return;
+    this._lastListenerUpdate = now;
     this.studio.setListenerAttributes(0, this._attrs(x, y), null);
   }
 
@@ -272,7 +280,12 @@ export class FmodAudioEngine {
   }
 
   update() {
-    this.studio.update();
+    const now = performance.now();
+    // Throttle studio.update() en móvil: máximo 60 Hz para no competir con el renderizado.
+    if (now - this._lastUpdate >= this._updateInterval) {
+      this._lastUpdate = now;
+      this.studio.update();
+    }
     if (this.previewInst) {
       const out = {};
       this.previewInst.getPlaybackState(out);

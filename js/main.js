@@ -166,7 +166,7 @@ function randomSeed() {
 
 function startRound() {
   if (!availableIds.length || !difficulty) return;
-  engine.resume(); // desbloqueo de audio dentro del gesto del usuario
+  engine.restore(); // desbloqueo de audio dentro del gesto del usuario (solo mixerResume, sin glitch)
   const seed = randomSeed();
   round = generateRound({
     game: GAME_ID,
