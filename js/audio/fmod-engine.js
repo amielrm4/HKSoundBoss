@@ -23,7 +23,6 @@ export class FmodAudioEngine {
     this.descs = new Map();            // ruta -> EventDescription | null
     this.enemyInst = new Map();        // enemyId -> EventInstance
     this.enemyMeta = new Map();        // enemyId -> { mobId, x, y }
-    this.noiseInst = null;
     this.ambientSnap = null;
     this.moveSnap = null;
     this.previewInst = null;
@@ -32,12 +31,7 @@ export class FmodAudioEngine {
     this.onPreviewEnded = null;
     this.loadedBanks = [];
     this.listener = { x: 0, y: 0 };
-    this.globals = { [PARAMS.ruido]: 0, [PARAMS.sidechain]: 0, [PARAMS.racha]: 0 };
-    // Throttling para móvil: evitar saturar el hilo principal con llamadas FMOD.
-    this._lastUpdate = 0;
-    this._lastListenerUpdate = 0;
-    this._updateInterval = 16; // ~60 Hz máximo para studio.update()
-    this._listenerInterval = 50; // 20 Hz es suficiente para posición 3D del oyente
+    this.globals = { [PARAMS.racha]: 0 };
   }
 
   _check(result, what) {
@@ -69,10 +63,10 @@ export class FmodAudioEngine {
     this.studio = out.val;
     this._check(this.studio.getCoreSystem(out), "getCoreSystem");
     this.core = out.val;
-    // Sample rate fijo: evita resampling constante y micro-cortes en móvil.
-    this._check(this.core.setSoftwareFormat(48000, F.SPEAKERMODE_DEFAULT, 0), "setSoftwareFormat");
-    // 20 voces: suficiente para 5 bosses + ambiente + preview + UI en móvil.
-    // Más voces saturan el mezclador y provocan audio entrecortado.
+    this._check(this.core.setSoftwareFormat(44100, F.SPEAKERMODE_DEFAULT, 0), "setSoftwareFormat");
+    // DSP Buffer Length 2048 y Count 3: da margen al hilo de audio del navegador móvil para evitar buffer underruns y stuttering.
+    this._check(this.core.setDSPBufferSize(2048, 3), "setDSPBufferSize");
+    // 20 voces: suficiente para 5 bosses + preview + UI en móvil.
     this._check(this.studio.initialize(20, F.STUDIO_INIT_NORMAL, F.INIT_NORMAL, null), "initialize");
     for (const b of present) {
       this._check(this.studio.loadBankFile("/" + b, F.STUDIO_LOAD_BANK_NORMAL, out), `loadBankFile ${b}`);
@@ -81,7 +75,7 @@ export class FmodAudioEngine {
     this.setMasterVolume(1); // el juego siempre suena al 100 %; el volumen lo controla el dispositivo
     onProgress?.(0.9);
 
-    const required = [EVENTS.noise, ...Object.values(SNAPSHOTS)];
+    const required = [...Object.values(SNAPSHOTS)];
     const absent = required.filter((r) => !this._desc(r));
     if (absent.length) throw new FmodBootError("eventos-ausentes", absent.join(", "));
     ["uiCorrect", "uiWrong", "uiMove"].forEach((k) => {
@@ -118,7 +112,7 @@ export class FmodAudioEngine {
     return new Promise((resolve, reject) => {
       const F = {};
       F.window = window;
-      F.INITIAL_MEMORY = 64 * 1024 * 1024;
+      F.INITIAL_MEMORY = 128 * 1024 * 1024;
       F.preRun = () => {
         for (const b of banks) F.FS_createPreloadedFile("/", b, `${BANKS_DIR}/${b}`, true, false);
       };
@@ -180,17 +174,14 @@ export class FmodAudioEngine {
 
   startRound(round, d) {
     const st = this.studio;
-    st.setParameterByName(PARAMS.ruido, d.ruido, false);
-    st.setParameterByName(PARAMS.sidechain, d.sidechain, false);
     st.setParameterByName(PARAMS.racha, 0, false);
-    this.globals[PARAMS.ruido] = d.ruido;
-    this.globals[PARAMS.sidechain] = d.sidechain;
     this.globals[PARAMS.racha] = 0;
 
-    this.ambientSnap = this._create(SNAPSHOTS[d.ambientSnapshot]);
+    // Snapshot de ambiente: se crea una vez y se mantiene activo toda la ronda.
+    this.ambientSnap = this._create(SNAPSHOTS.ZonaAbierta);
     this.ambientSnap.start();
-    this.noiseInst = this._create(EVENTS.noise);
-    this.noiseInst.start();
+    // Snapshot de previa: se crea una vez, se inicia/detiene según se use.
+    this.previewSnap = this._create(SNAPSHOTS.Previa);
     this.setListenerPosition(round.player.x, round.player.y);
 
     for (const e of round.enemies) {
@@ -209,18 +200,21 @@ export class FmodAudioEngine {
     for (const inst of this.enemyInst.values()) this._stopRelease(inst);
     this.enemyInst.clear();
     this.enemyMeta.clear();
-    this._stopRelease(this.noiseInst);
-    this.noiseInst = null;
-    this._stopRelease(this.ambientSnap);
-    this.ambientSnap = null;
+    if (this.ambientSnap) {
+      this.ambientSnap.stop(this.F.STUDIO_STOP_IMMEDIATE);
+      this.ambientSnap.release();
+      this.ambientSnap = null;
+    }
+    if (this.previewSnap) {
+      this.previewSnap.stop(this.F.STUDIO_STOP_IMMEDIATE);
+      this.previewSnap.release();
+      this.previewSnap = null;
+    }
     this.stopPreview();
   }
 
   setListenerPosition(x, y) {
     this.listener = { x, y };
-    const now = performance.now();
-    if (now - this._lastListenerUpdate < this._listenerInterval) return;
-    this._lastListenerUpdate = now;
     this.studio.setListenerAttributes(0, this._attrs(x, y), null);
   }
 
@@ -240,23 +234,43 @@ export class FmodAudioEngine {
   }
 
   playPreview(game, mobId) {
-    this.stopPreview();
-    this.previewSnap = this._create(SNAPSHOTS.Previa);
+    // Detener preview anterior si hay uno sonando.
+    if (this.previewInst) {
+      this.previewInst.stop(this.F.STUDIO_STOP_IMMEDIATE);
+      this.previewInst.release();
+      this.previewInst = null;
+    }
+    this.previewMobId = null;
+
+    // Detener ZonaAbierta y activar Previa.
+    this.ambientSnap.stop(this.F.STUDIO_STOP_IMMEDIATE);
     this.previewSnap.start();
+    this.studio.update();
+
     this.previewInst = this._create(EVENTS.preview(game));
     this.previewInst.setParameterByNameWithLabel(PARAMS.mobId, mobId, false);
     this.previewInst.start();
     this.previewMobId = mobId;
+    this.studio.update();
   }
 
   stopPreview() {
-    this._stopRelease(this.previewInst);
-    this.previewInst = null;
-    // El snapshot Previa se detiene sin fade out para que el resto del mapa
-    // vuelva a sonar de inmediato al terminar o cancelar la escucha previa.
-    this._stopRelease(this.previewSnap, true);
-    this.previewSnap = null;
+    // Detener instancia de preview si hay una.
+    if (this.previewInst) {
+      this.previewInst.stop(this.F.STUDIO_STOP_IMMEDIATE);
+      this.previewInst.release();
+      this.previewInst = null;
+    }
     this.previewMobId = null;
+
+    // Detener Previa, reactivar ZonaAbierta (si existen).
+    if (this.previewSnap) {
+      this.previewSnap.stop(this.F.STUDIO_STOP_IMMEDIATE);
+    }
+    if (this.ambientSnap) {
+      this.ambientSnap.start();
+    }
+    this.studio.update();
   }
 
   isPreviewPlaying() { return !!this.previewInst; }
@@ -280,12 +294,8 @@ export class FmodAudioEngine {
   }
 
   update() {
-    const now = performance.now();
-    // Throttle studio.update() en móvil: máximo 60 Hz para no competir con el renderizado.
-    if (now - this._lastUpdate >= this._updateInterval) {
-      this._lastUpdate = now;
-      this.studio.update();
-    }
+    // Siempre actualizar FMOD: necesario para que los snapshots y one-shots suenen.
+    this.studio.update();
     if (this.previewInst) {
       const out = {};
       this.previewInst.getPlaybackState(out);
@@ -382,7 +392,7 @@ export class FmodAudioEngine {
 
     // getEvent de todas las rutas del contrato.
     const paths = [
-      EVENTS.noise, EVENTS.uiCorrect, EVENTS.uiWrong, EVENTS.uiMove,
+      EVENTS.uiCorrect, EVENTS.uiWrong, EVENTS.uiMove,
       EVENTS.preview("hk"), EVENTS.preview("ss"),
       ...Object.values(SNAPSHOTS),
       ...mobs.map((m) => EVENTS.enemy(m.game, m.id)),

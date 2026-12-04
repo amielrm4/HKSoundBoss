@@ -241,16 +241,16 @@ function confirmGuess(mobId, enemyId) {
   const enemy = round.enemies.find((item) => item.id === enemyId && item.status === "active");
   if (!enemy) return;
 
-  engine.stopPreview();
   if (mobId === enemy.mobId) {
     enemy.status = "correct";
     round.streak += 1;
     engine.playFeedback("acierto", round.streak);
+    if (difficulty.muteOnResolve) engine.setEnemyMuted(enemy.id, true);
     // preview del enemigo acertado (suena junto al acierto, sin taparlo)
     engine.playPreview(round.game, enemy.mobId);
-    if (difficulty.muteOnResolve) engine.setEnemyMuted(enemy.id, true);
     message(`¡Correcto! Era ${nameOf(mobId)}`, "ok");
   } else {
+    engine.stopPreview();
     enemy.failedGuesses.push(mobId);
     round.failures += 1;
     round.streak = 0;
@@ -392,12 +392,15 @@ byId("back-menu-button").addEventListener("click", backToMenu);
 
 document.addEventListener("visibilitychange", () => {
   if (!engine.core) return;
-  // En móvil, suspender/reanudar el mixer causa audio entrecortado al volver.
-  // El navegador ya gestiona la suspensión del contexto de audio. Solo pausamos
-  // la animación y la lógica; el audio sigue sonando sin interrupciones.
   if (document.hidden) {
+    // Pasa a segundo plano (cambio de pestaña, botón home, bloqueo de pantalla…)
+    // Pausa la lógica y el audio para ahorrar batería y recursos.
     ticking = false;
+    engine.stopPreview(); // no dejar sonar la preview en segundo plano
+    engine.suspend();     // mixerSuspend: detiene el mezclador FMOD
   } else {
+    // Vuelve a primer plano
+    engine.restore();     // mixerResume: reanuda el mezclador FMOD
     if (!ticking && round) {
       ticking = true;
       requestAnimationFrame(tick);

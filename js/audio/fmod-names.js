@@ -15,7 +15,6 @@ export const GAME_SEGMENT = { hk: "HK", ss: "SS" };
 export const EVENTS = {
   enemy: (game, mobId) => `event:/Enemigos/${GAME_SEGMENT[game]}/${mobId}`,
   preview: (game) => `event:/Preview/${GAME_SEGMENT[game]}`,
-  noise: "event:/Ambiente/Ruido",
   uiCorrect: "event:/UI/Acierto",
   uiWrong: "event:/UI/Fallo",
   uiMove: "event:/UI/Mover",
@@ -27,8 +26,6 @@ export const EVENTS = {
 // Las claves coinciden con difficulty.ambientSnapshot
 export const SNAPSHOTS = {
   ZonaAbierta: "snapshot:/ZonaAbierta",
-  Cueva: "snapshot:/Cueva",
-  Niebla: "snapshot:/Niebla",
   Previa: "snapshot:/Previa",
   Moviendo: "snapshot:/Moviendo",
 };
@@ -38,7 +35,6 @@ export const SNAPSHOTS = {
 export const BUSES = {
   master: "bus:/",
   enemigos: "bus:/Enemigos",
-  ambiente: "bus:/Ambiente",
   preview: "bus:/Preview",
   ui: "bus:/UI",
   reverb: "bus:/Reverb",
@@ -51,10 +47,7 @@ export const PARAMS = {
   gananciaOffset: "GananciaOffset",
   // Local (etiquetado) de Preview/HK y Preview/SS
   mobId: "MobID",
-  // Globales. Sidechain se mantiene en el contrato y lo fija startRound(),
-  // pero en esta versión no hay ducking entre buses de enemigos.
-  ruido: "Ruido",
-  sidechain: "Sidechain",
+  // Global: racha de aciertos
   racha: "Racha",
   // Integrados (los calcula FMOD; JS solo los lee para depurar)
   distance: "Distance",
