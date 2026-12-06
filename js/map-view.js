@@ -27,6 +27,7 @@ export class MapView {
     this.cssH = 0;
     this.bg = null;
     this.pin = null;
+    this._press = null;
 
     const bg = new Image();
     bg.onload = () => { this.bg = bg; this.draw(); };
@@ -36,7 +37,11 @@ export class MapView {
     pin.src = "assets/ui/knight-pin.png";
 
     window.addEventListener("resize", () => this.resize());
-    canvas.addEventListener("pointerdown", (event) => this._onPointer(event));
+    // Usar pointerup para selecci?n/movimiento: evita que el click sintetizado del tap
+    // caiga sobre UI que aparece encima (panel/backdrop) y la cierre al instante.
+    canvas.addEventListener("pointerdown", (event) => this._onPointerDown(event));
+    canvas.addEventListener("pointerup", (event) => this._onPointerUp(event));
+    canvas.addEventListener("pointercancel", () => { this._press = null; });
     this.resize();
   }
 
@@ -67,25 +72,47 @@ export class MapView {
     return { px: (x / MAP.w) * this.cssW, py: (y / MAP.h) * this.cssH };
   }
 
-  toMap(event) {
+  toMapFromClient(clientX, clientY) {
     const rect = this.canvas.getBoundingClientRect();
     return {
-      x: round1(clamp(((event.clientX - rect.left) / rect.width) * MAP.w, MAP.margin, MAP.w - MAP.margin)),
-      y: round1(clamp(((event.clientY - rect.top) / rect.height) * MAP.h, MAP.margin, MAP.h - MAP.margin)),
+      x: round1(clamp(((clientX - rect.left) / rect.width) * MAP.w, MAP.margin, MAP.w - MAP.margin)),
+      y: round1(clamp(((clientY - rect.top) / rect.height) * MAP.h, MAP.margin, MAP.h - MAP.margin)),
     };
   }
 
-  _onPointer(event) {
-    if (!this.round) return;
+  _hitEnemy(clientX, clientY, pointerType) {
     const rect = this.canvas.getBoundingClientRect();
-    const radius = event.pointerType === "touch" ? 26 : 18;
-    const hit = this.round.enemies.find((enemy) => {
+    const radius = pointerType === "touch" ? 28 : 18;
+    return this.round.enemies.find((enemy) => {
       if (enemy.status !== "active") return false;
       const p = this.toScreen(enemy.x, enemy.y);
-      return Math.hypot(event.clientX - rect.left - p.px, event.clientY - rect.top - p.py) <= radius;
+      return Math.hypot(clientX - rect.left - p.px, clientY - rect.top - p.py) <= radius;
     });
+  }
+
+  _onPointerDown(event) {
+    if (!this.round) return;
+    this._press = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      type: event.pointerType,
+      time: performance.now(),
+    };
+  }
+
+  _onPointerUp(event) {
+    if (!this.round || !this._press) return;
+    const press = this._press;
+    this._press = null;
+    if (press.id !== event.pointerId) return;
+    // Ignorar gestos de scroll/arrastre largos.
+    const moved = Math.hypot(event.clientX - press.x, event.clientY - press.y);
+    if (moved > 12) return;
+
+    const hit = this._hitEnemy(event.clientX, event.clientY, press.type);
     if (hit) this.handlers.onSelect?.(hit.id);
-    else this.handlers.onMove?.(this.toMap(event));
+    else this.handlers.onMove?.(this.toMapFromClient(event.clientX, event.clientY));
   }
 
   draw() {

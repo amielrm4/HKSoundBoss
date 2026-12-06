@@ -37,9 +37,24 @@ export class GuessPanel {
     els.confirm.addEventListener("click", () => this.confirm());
     els.close.addEventListener("click", () => this.close());
     els.list.addEventListener("click", (event) => this._onClick(event));
-    els.backdrop?.addEventListener("click", () => {
-      // Ignora el click sint?tico que genera el tap m?vil al abrir el panel.
-      if (performance.now() - this._openedAt < 450) return;
+    // En m?vil el tap sintetiza pointer/click al levantar; si el panel se abri? justo antes,
+    // ese evento cae sobre el backdrop y lo cierra. Se ignora durante una ventana corta.
+    const swallowOpenTap = (e) => {
+      if (performance.now() - this._openedAt < 700) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    els.backdrop?.addEventListener("pointerdown", swallowOpenTap);
+    els.backdrop?.addEventListener("pointerup", swallowOpenTap);
+    els.backdrop?.addEventListener("touchstart", swallowOpenTap, { passive: false });
+    els.backdrop?.addEventListener("touchend", swallowOpenTap, { passive: false });
+    els.backdrop?.addEventListener("click", (e) => {
+      if (performance.now() - this._openedAt < 700) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       this.close();
     });
   }
@@ -54,14 +69,19 @@ export class GuessPanel {
     this.els.search.value = "";
     this._openedAt = performance.now();
     this.els.root.hidden = false;
-    if (this.els.backdrop) this.els.backdrop.hidden = false;
+    if (this.els.backdrop) {
+      this.els.backdrop.hidden = false;
+      // Bloquear el click/pointerup sintetizado del mismo tap que abri? el panel.
+      this.els.backdrop.style.pointerEvents = "none";
+      clearTimeout(this._backdropUnlockTimer);
+      this._backdropUnlockTimer = setTimeout(() => {
+        if (this.els.backdrop) this.els.backdrop.style.pointerEvents = "";
+      }, 450);
+    }
     document.body.classList.add("sheet-open");
     this.els.message.textContent = "Escucha con atenci?n y elige el nombre correcto.";
     this.render();
-    // En m?vil no auto-focus: evita teclado inesperado y cierres por gesto/reflow.
-    const canHover = window.matchMedia?.("(hover: hover) and (pointer: fine)").matches;
-    if (canHover) this.els.search.focus({ preventScroll: true });
-  }
+  }  }
 
   close(keepPreview = false) {
     this.enemy = null;
@@ -71,9 +91,15 @@ export class GuessPanel {
       this.handlers.onStopPreview?.();
     }
     this.els.root.hidden = true;
-    if (this.els.backdrop) this.els.backdrop.hidden = true;
+    if (this.els.backdrop) {
+      this.els.backdrop.hidden = true;
+      this.els.backdrop.style.pointerEvents = "";
+    }
+    clearTimeout(this._backdropUnlockTimer);
     document.body.classList.remove("sheet-open");
-  }
+    // Si el input lleg? a enfocarse por el gesto t?ctil, quitar foco para cerrar teclado.
+    if (document.activeElement === this.els.search) this.els.search.blur();
+  }  }
 
   setFailures(failures) {
     this.failures = failures;

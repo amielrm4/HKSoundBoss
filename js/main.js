@@ -255,7 +255,13 @@ function selectEnemy(id) {
   const enemy = round.enemies.find((item) => item.id === id && item.status === "active");
   if (!enemy) return;
   mapView.setSelected(id);
-  panel.open(enemy, { failures: round.failures, maxFailures: MAX_FAILURES });
+  // Abrir en el siguiente tick para que el click/pointerup sintetizado del tap
+  // termine antes de mostrar backdrop/panel (evita cierre inmediato en m?vil).
+  setTimeout(() => {
+    const current = round?.enemies.find((item) => item.id === id && item.status === "active");
+    if (!current || !round) return;
+    panel.open(current, { failures: round.failures, maxFailures: MAX_FAILURES });
+  }, 0);
 }
 
 function preview(mobId) {
