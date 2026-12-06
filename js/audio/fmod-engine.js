@@ -1,4 +1,4 @@
-// Único módulo que toca el objeto FMOD (especificación 8).
+﻿// Único módulo que toca el objeto FMOD (especificación 8).
 
 import {
   BANKS_DIR, FMOD_RUNTIME_SCRIPT, FMOD_BANKS,
@@ -32,6 +32,9 @@ export class FmodAudioEngine {
     this.loadedBanks = [];
     this.listener = { x: 0, y: 0 };
     this.globals = { [PARAMS.racha]: 0 };
+    this._out = {}; // reutilizado para evitar allocations en el bucle
+    this._lastStudioUpdate = 0;
+    this._lastListenerUpdate = 0;
   }
 
   _check(result, what) {
@@ -63,9 +66,10 @@ export class FmodAudioEngine {
     this.studio = out.val;
     this._check(this.studio.getCoreSystem(out), "getCoreSystem");
     this.core = out.val;
-    this._check(this.core.setSoftwareFormat(44100, F.SPEAKERMODE_DEFAULT, 0), "setSoftwareFormat");
-    // DSP Buffer Length 2048 y Count 3: da margen al hilo de audio del navegador móvil para evitar buffer underruns y stuttering.
-    this._check(this.core.setDSPBufferSize(2048, 3), "setDSPBufferSize");
+    // Usar la tasa del dispositivo (0 = por defecto) para evitar resampling en móvil.
+    this._check(this.core.setSoftwareFormat(0, F.SPEAKERMODE_DEFAULT, 0), "setSoftwareFormat");
+    // Búferes grandes para móvil: reduce underruns/stuttering (más latencia, más estable).
+    this._check(this.core.setDSPBufferSize(4096, 4), "setDSPBufferSize");
     // 20 voces: suficiente para 5 bosses + preview + UI en móvil.
     this._check(this.studio.initialize(20, F.STUDIO_INIT_NORMAL, F.INIT_NORMAL, null), "initialize");
     for (const b of present) {
@@ -158,7 +162,8 @@ export class FmodAudioEngine {
   // Único sitio donde se construyen atributos 3D de FMOD (8.3).
   _attrs(x, y) {
     const p = mapToFmod(x, y);
-    const a = this.F._3D_ATTRIBUTES();
+    if (!this._attrs3d) this._attrs3d = this.F._3D_ATTRIBUTES();
+    const a = this._attrs3d;
     a.position.x = p.x; a.position.y = p.y; a.position.z = p.z;
     a.velocity.x = 0;   a.velocity.y = 0;   a.velocity.z = 0;
     a.forward.x = 0;    a.forward.y = 0;    a.forward.z = 1;
@@ -182,7 +187,7 @@ export class FmodAudioEngine {
     this.ambientSnap.start();
     // Snapshot de previa: se crea una vez, se inicia/detiene según se use.
     this.previewSnap = this._create(SNAPSHOTS.Previa);
-    this.setListenerPosition(round.player.x, round.player.y);
+    this.forceListenerPosition(round.player.x, round.player.y);
 
     for (const e of round.enemies) {
       const inst = this._create(EVENTS.enemy(round.game, e.mobId));
@@ -205,6 +210,11 @@ export class FmodAudioEngine {
       this.ambientSnap.release();
       this.ambientSnap = null;
     }
+    if (this.moveSnap) {
+      this.moveSnap.stop(this.F.STUDIO_STOP_IMMEDIATE);
+      this.moveSnap.release();
+      this.moveSnap = null;
+    }
     if (this.previewSnap) {
       this.previewSnap.stop(this.F.STUDIO_STOP_IMMEDIATE);
       this.previewSnap.release();
@@ -215,6 +225,17 @@ export class FmodAudioEngine {
 
   setListenerPosition(x, y) {
     this.listener = { x, y };
+    // Throttle: en móvil actualizar el listener cada frame dispara coste 3D innecesario.
+    const now = performance.now();
+    if (this._lastListenerUpdate && (now - this._lastListenerUpdate) < 50) return;
+    this._lastListenerUpdate = now;
+    this.studio.setListenerAttributes(0, this._attrs(x, y), null);
+  }
+
+  // Fuerza actualización inmediata del listener (tras movimiento/teletransporte).
+  forceListenerPosition(x, y) {
+    this.listener = { x, y };
+    this._lastListenerUpdate = performance.now();
     this.studio.setListenerAttributes(0, this._attrs(x, y), null);
   }
 
@@ -243,15 +264,13 @@ export class FmodAudioEngine {
     this.previewMobId = null;
 
     // Detener ZonaAbierta y activar Previa.
-    this.ambientSnap.stop(this.F.STUDIO_STOP_IMMEDIATE);
-    this.previewSnap.start();
-    this.studio.update();
+    if (this.ambientSnap) this.ambientSnap.stop(this.F.STUDIO_STOP_IMMEDIATE);
+    if (this.previewSnap) this.previewSnap.start();
 
     this.previewInst = this._create(EVENTS.preview(game));
     this.previewInst.setParameterByNameWithLabel(PARAMS.mobId, mobId, false);
     this.previewInst.start();
     this.previewMobId = mobId;
-    this.studio.update();
   }
 
   stopPreview() {
@@ -264,13 +283,8 @@ export class FmodAudioEngine {
     this.previewMobId = null;
 
     // Detener Previa, reactivar ZonaAbierta (si existen).
-    if (this.previewSnap) {
-      this.previewSnap.stop(this.F.STUDIO_STOP_IMMEDIATE);
-    }
-    if (this.ambientSnap) {
-      this.ambientSnap.start();
-    }
-    this.studio.update();
+    if (this.previewSnap) this.previewSnap.stop(this.F.STUDIO_STOP_IMMEDIATE);
+    if (this.ambientSnap) this.ambientSnap.start();
   }
 
   isPreviewPlaying() { return !!this.previewInst; }
@@ -294,12 +308,11 @@ export class FmodAudioEngine {
   }
 
   update() {
-    // Siempre actualizar FMOD: necesario para que los snapshots y one-shots suenen.
+    if (!this.studio) return;
     this.studio.update();
     if (this.previewInst) {
-      const out = {};
-      this.previewInst.getPlaybackState(out);
-      if (out.val === this.F.STUDIO_PLAYBACK_STOPPED) {
+      this.previewInst.getPlaybackState(this._out);
+      if (this._out.val === this.F.STUDIO_PLAYBACK_STOPPED) {
         this.stopPreview();
         this.onPreviewEnded?.();
       }

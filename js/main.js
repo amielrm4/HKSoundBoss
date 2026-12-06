@@ -1,4 +1,4 @@
-// Arranque y bucle del juego. No contiene nombres ni llamadas de FMOD.
+﻿// Arranque y bucle del juego. No contiene nombres ni llamadas de FMOD.
 
 import { FmodAudioEngine, FmodBootError } from "./audio/fmod-engine.js";
 import { MOVE_MS, MAX_FAILURES, GAME_ID, DIFFICULTY_ID } from "./config.js";
@@ -18,7 +18,8 @@ let round = null;
 let mapView = null;
 let panel = null;
 let anim = null;
-let ticking = false;
+let audioTimer = null;
+let rafId = null;
 
 function show(id) {
   for (const screen of screens) byId(screen).hidden = screen !== id;
@@ -164,8 +165,29 @@ function randomSeed() {
   return (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
 }
 
+function startAudioLoop() {
+  if (audioTimer) return;
+  // Actualizaci?n de audio desacoplada del render. Encadenado para evitar solapamientos.
+  const tickAudio = () => {
+    if (audioTimer === null) return;
+    try { engine.update(); } catch (e) { console.error("FMOD update:", e); }
+    audioTimer = setTimeout(tickAudio, 40); // 25 Hz: estable en m?vil
+  };
+  audioTimer = setTimeout(tickAudio, 0);
+}
+
+function stopAudioLoop() {
+  if (audioTimer) { clearTimeout(audioTimer); audioTimer = null; }
+}
+
 function startRound() {
   if (!availableIds.length || !difficulty) return;
+  // Limpiar ronda anterior si exist?a (evita fugas de instancias FMOD).
+  if (round) {
+    if (anim) { engine.endMove(); anim = null; }
+    engine.endRound();
+  }
+  stopAnimation();
   engine.restore(); // desbloqueo de audio dentro del gesto del usuario (solo mixerResume, sin glitch)
   const seed = randomSeed();
   round = generateRound({
@@ -185,30 +207,35 @@ function startRound() {
   show("game-screen");
   mapView.resize(); // el canvas estaba oculto al crear el MapView
 
-  if (!ticking) {
-    ticking = true;
-    requestAnimationFrame(tick);
-  }
+  startAudioLoop();
+}
+
+function stopAnimation() {
+  if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
 }
 
 function tick(now) {
-  if (anim && round) {
-    const t = Math.min(1, (now - anim.start) / MOVE_MS);
-    const eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-    round.player.x = Math.round((anim.from.x + (anim.to.x - anim.from.x) * eased) * 10) / 10;
-    round.player.y = Math.round((anim.from.y + (anim.to.y - anim.from.y) * eased) * 10) / 10;
-    engine.setListenerPosition(round.player.x, round.player.y);
-    if (t >= 1) {
-      round.movesLeft -= 1;
-      round.trail.push({ ...round.player });
-      anim = null;
-      engine.endMove();
-      updateHud();
-    }
+  if (!anim || !round) { rafId = null; return; }
+  const t = Math.min(1, (now - anim.start) / MOVE_MS);
+  const eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+  round.player.x = Math.round((anim.from.x + (anim.to.x - anim.from.x) * eased) * 10) / 10;
+  round.player.y = Math.round((anim.from.y + (anim.to.y - anim.from.y) * eased) * 10) / 10;
+  engine.setListenerPosition(round.player.x, round.player.y);
+  if (t >= 1) {
+    round.player.x = anim.to.x;
+    round.player.y = anim.to.y;
+    round.movesLeft -= 1;
+    round.trail.push({ ...round.player });
+    anim = null;
+    engine.endMove();
+    engine.forceListenerPosition(round.player.x, round.player.y);
+    updateHud();
     mapView.draw();
+    rafId = null;
+    return;
   }
-  engine.update(); // studio.update() una vez por fotograma
-  if (ticking) requestAnimationFrame(tick);
+  mapView.draw();
+  rafId = requestAnimationFrame(tick);
 }
 
 function requestMove(point) {
@@ -220,6 +247,7 @@ function requestMove(point) {
   panel.close();
   anim = { start: performance.now(), from: { ...round.player }, to: point };
   engine.beginMove();
+  if (!rafId) rafId = requestAnimationFrame(tick);
 }
 
 function selectEnemy(id) {
@@ -300,8 +328,14 @@ function finishRound({ early = false, lost = false } = {}) {
   });
   engine.playOutcome(round.outcome);
   engine.endRound();
-  ticking = false;
+  stopAnimation();
+  // Mantener el audio loop un momento para que suene el outcome, luego parar.
+  const finishedRound = round;
   showResults();
+  setTimeout(() => {
+    const results = document.getElementById("results-screen");
+    if (results && !results.hidden && round === finishedRound) stopAudioLoop();
+  }, 4000);
 }
 
 function showResults() {
@@ -374,6 +408,8 @@ function showResults() {
 
 function backToMenu() {
   round = null;
+  stopAudioLoop();
+  stopAnimation();
   mapView.setRound(null);
   show("menu-screen");
 }
@@ -393,17 +429,17 @@ byId("back-menu-button").addEventListener("click", backToMenu);
 document.addEventListener("visibilitychange", () => {
   if (!engine.core) return;
   if (document.hidden) {
-    // Pasa a segundo plano (cambio de pestaña, botón home, bloqueo de pantalla…)
-    // Pausa la lógica y el audio para ahorrar batería y recursos.
-    ticking = false;
+    // Pasa a segundo plano (cambio de pestaña, botón home, bloqueo de pantalla).
+    stopAudioLoop();
+    if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
     engine.stopPreview(); // no dejar sonar la preview en segundo plano
     engine.suspend();     // mixerSuspend: detiene el mezclador FMOD
   } else {
     // Vuelve a primer plano
     engine.restore();     // mixerResume: reanuda el mezclador FMOD
-    if (!ticking && round) {
-      ticking = true;
-      requestAnimationFrame(tick);
+    if (round) {
+      startAudioLoop();
+      if (!rafId) rafId = requestAnimationFrame(tick);
     }
   }
 });
