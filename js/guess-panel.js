@@ -27,6 +27,7 @@ export class GuessPanel {
     this.query = "";
     this.selectedMobId = null;
     this.previewMobId = null;
+    this._openedAt = 0;
 
     els.search.addEventListener("input", () => {
       this.query = els.search.value;
@@ -36,7 +37,11 @@ export class GuessPanel {
     els.confirm.addEventListener("click", () => this.confirm());
     els.close.addEventListener("click", () => this.close());
     els.list.addEventListener("click", (event) => this._onClick(event));
-    els.backdrop?.addEventListener("click", () => this.close());
+    els.backdrop?.addEventListener("click", () => {
+      // Ignora el click sint?tico que genera el tap m?vil al abrir el panel.
+      if (performance.now() - this._openedAt < 450) return;
+      this.close();
+    });
   }
 
   open(enemy, context = {}) {
@@ -47,12 +52,15 @@ export class GuessPanel {
     this.selectedMobId = null;
     this.previewMobId = null;
     this.els.search.value = "";
+    this._openedAt = performance.now();
     this.els.root.hidden = false;
     if (this.els.backdrop) this.els.backdrop.hidden = false;
     document.body.classList.add("sheet-open");
-    this.els.message.textContent = "Escucha con atención y elige el nombre correcto.";
+    this.els.message.textContent = "Escucha con atenci?n y elige el nombre correcto.";
     this.render();
-    this.els.search.focus({ preventScroll: true });
+    // En m?vil no auto-focus: evita teclado inesperado y cierres por gesto/reflow.
+    const canHover = window.matchMedia?.("(hover: hover) and (pointer: fine)").matches;
+    if (canHover) this.els.search.focus({ preventScroll: true });
   }
 
   close(keepPreview = false) {
